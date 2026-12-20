@@ -1,12 +1,13 @@
 # BAR Advisor
 
-A voice advisor widget for [Beyond All Reason](https://www.beyondallreason.info/). It watches your own units and
-income and reminds you, by voice, of things that are easy to forget mid-game: idle constructors, teching up, anti-air,
-an anti-nuke, a long-range plasma cannon, energy storage and converting surplus energy.
+A voice advisor for [Beyond All Reason](https://www.beyondallreason.info/). It watches your own units and income and
+reminds you, by voice and in a small panel, of things that are easy to forget mid-game: idle constructors, teching up,
+anti-air, an anti-nuke, a long-range plasma cannon, energy storage and converting surplus energy.
 
-It is meant for remembering, not as orders: every reminder is something a good player would have thought of anyway.
-It plays sounds and prints a console line, and nothing else. It gives no orders and reads only what you can see
-yourself (your own units and income), so it can be used wherever user widgets are allowed, including multiplayer.
+It is meant for remembering, not as orders: every reminder is something a good player would have thought of anyway. It
+plays sounds, prints a console line and lists the active reminders in a panel, and nothing else. It gives no orders and
+reads only what you can see yourself (your own units and income), so it can be used wherever user widgets are allowed,
+including multiplayer.
 
 ## Reminders
 
@@ -54,6 +55,29 @@ cannons too; they need far more energy per shot than this check asks for.
 Only one announcement plays every 10 s. When several reminders are due, the one that is most overdue (time past its
 own interval) plays and the others wait for later slots, so no reminder can crowd out the rest.
 
+## Panel
+
+The panel lists every active reminder, with two buttons per row:
+
+- **Snooze 5 min** hides the reminder and silences its voice line for 5 minutes of game time. Then it comes back if
+  its condition still holds.
+- **Dismiss** hides and silences it for the rest of the game, e.g. the idle commander while you keep it parked.
+
+Neither is saved: every game starts with all reminders. The panel is hidden while no reminder is active. Drag it by
+anything but its buttons to move it; its position is saved.
+
+## Widgets
+
+The advisor is three widgets, each with its own entry in the widget list (F11):
+
+| Widget | File | Does |
+| --- | --- | --- |
+| Advisor API | `api_advisor.lua` | Decides which reminders are active, keeps what you dismissed or snoozed, shares both as `WG.advisor` |
+| Advisor Voice | `snd_advisor.lua` | Plays the voice lines, one every 10 s |
+| Advisor Panel | `gui_advisor.lua` | Shows the panel |
+
+Advisor Voice and Advisor Panel can be turned off on their own. Without Advisor API both do nothing.
+
 ## Install
 
 1. Clone this repository into `LuaUI/Widgets/` of your BAR data directory:
@@ -61,23 +85,28 @@ own interval) plays and the others wait for later slots, so no reminder can crow
    cd <BAR data dir>/LuaUI/Widgets
    git clone https://github.com/backbone81/bar-advisor.git
    ```
-   so that you get `LuaUI/Widgets/bar-advisor/snd_advisor.lua`. (Without git: download the repository as a zip and
-   unpack it to the same place.)
-2. Start BAR, open the widget list (F11) and make sure "Advisor" is enabled.
+   so that you get `LuaUI/Widgets/bar-advisor/api_advisor.lua` and the other two widgets. (Without git: download the
+   repository as a zip and unpack it to the same place.)
+2. Start BAR, open the widget list (F11) and make sure "Advisor API", "Advisor Voice" and "Advisor Panel" are enabled.
 
 To update, run `git pull` in `LuaUI/Widgets/bar-advisor/`.
 
 BAR loads every `.lua` file in a folder directly under `LuaUI/Widgets/` as a widget, and nothing deeper. So the
-repository root holds only the widget; its voice lines and the script that makes them are in `sounds/`.
+repository root holds only the widgets; the voice lines and the script that makes them are in `sounds/`.
 
-The widget removes itself while you spectate a live game. When you watch a replay it stays silent and only writes
-`[reminder]` lines to the log (see Testing).
+Advisor API removes itself while you spectate a live game, so the others do nothing then. When you watch a replay,
+Advisor Voice stays silent and only writes `[reminder]` lines to the log (see Testing), and the panel shows the
+reminders of the team you watch.
 
 ## Settings
 
-All thresholds are constants at the top of `snd_advisor.lua`, e.g. `IDLE_SECONDS`, `TECH2_METAL_PER_SECOND`,
-`ANTIAIR_MINUTES`, `LRPC_METAL_PER_SECOND`, `ENERGY_STORAGE_MINUTES`, `VOLUME` (0.7 like BAR's own voice
-notifications; at most 1.0). Edit them there and reload the widget.
+All settings are constants at the top of the widget files. Edit them there and reload the widget:
+
+- `api_advisor.lua`: the thresholds, e.g. `IDLE_SECONDS`, `TECH2_METAL_PER_SECOND`, `ANTIAIR_MINUTES`,
+  `LRPC_METAL_PER_SECOND`, `ENERGY_STORAGE_MINUTES`.
+- `snd_advisor.lua`: `VOLUME` (0.7 like BAR's own voice notifications; at most 1.0), and how often each reminder
+  repeats and which wins a tie (`ANNOUNCEMENTS`).
+- `gui_advisor.lua`: `SNOOZE_MINUTES`.
 
 ## Voice lines
 
@@ -87,9 +116,9 @@ is missing, a game sound plays instead. How the lines were made and how to re-cr
 
 ## Testing
 
-When you watch a replay with the widget enabled, it follows every team (each player and each AI has one; Gaia, the
-map's neutral team, is left out) and, instead of playing sounds, logs a line per announcement to `infolog.txt` in your
-BAR data directory:
+When you watch a replay with the widgets enabled, the advisor follows every team (each player and each AI has one; Gaia,
+the map's neutral team, is left out) and, instead of playing sounds, logs a line per announcement to `infolog.txt` in
+your BAR data directory:
 
 ```
 [reminder] f=<frame> team=<teamID> ai=<0|1> key=<key> idle=<idle builders> name=<player or AI name>
