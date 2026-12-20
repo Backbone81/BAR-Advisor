@@ -14,15 +14,24 @@ end
 
 -- Lists the reminders that "Advisor API" (api_advisor.lua) reports as active for the player's team (in a replay: the
 -- team being watched). Each row has two buttons: Snooze hides the reminder for SNOOZE_MINUTES of game time, Dismiss
--- for the rest of the game; both silence its voice line too. The panel is hidden while no reminder is active. Drag it
+-- for the rest of the game; both silence its voice line too. The panel is hidden while no reminder is listed. Drag it
 -- anywhere else to move it; only its position is saved.
+--
+-- So that a click never hits a row that moved under the mouse, rows only change place in a way the player can see:
+-- - a new reminder is added at the end;
+-- - a reminder that is no longer active (resolved, snoozed or dismissed) stays in its place, dimmed, for at least
+--   SETTLE_SECONDS, and is removed only while the mouse is off the panel;
+-- - a row can be clicked only once it has been active and in the same place for SETTLE_SECONDS; until then it is
+--   dimmed. A row moves when one above it is removed; a longer or shorter text, more rows and dragging don't move
+--   it. Only the title row is kept on screen, so that the panel can always be dragged back.
 
 --------------------------------------------------------------------------------
 -- Configuration
 --------------------------------------------------------------------------------
 
 local SNOOZE_MINUTES = 5
-local UPDATE_SECONDS = 0.5 -- the Advisor checks its conditions once per game second
+local SETTLE_SECONDS = 1
+local POLL_SECONDS = 0.1
 
 -- Sizes in pixels at a widget scale of 1.
 local FONT_SIZE = 14
@@ -32,6 +41,9 @@ local BUTTON_GAP = 4
 
 local TITLE = "Advisor"
 local TITLE_COLOR = "\255\190\190\190"
+local TEXT_COLOR = "\255\255\255\255"
+local DIMMED_TEXT_COLOR = "\255\120\120\120"
+local DIMMED_BUTTON_OPACITY = 0.35
 local SNOOZE_LABEL = "Snooze " .. SNOOZE_MINUTES .. " min"
 local DISMISS_LABEL = "Dismiss"
 
@@ -63,11 +75,27 @@ local UiElement, UiButton
 local positionX = 0.75
 local positionY = 0.8
 
+---@class PanelRow
+---@field key string
+---@field text string
+---@field isActive boolean false once the Advisor no longer reports it
+---@field changedAt number clock when it was added, became active or inactive, or moved
+---@field top number? screen position of its top edge, from the last layout
+---@field isDrawnClickable boolean? whether the display list shows it clickable
+
+---@type PanelRow[]
+local rows = {} -- in display order
+local clock = 0 -- seconds of real time, so that SETTLE_SECONDS also passes while the game is paused
+local secondsSincePoll = 0
+
+-- Layout, from the last call of layOut.
 local area -- { left, bottom, right, top } in pixels while the panel is shown, nil while hidden
-local buttons = {} -- { left, bottom, right, top, key, isDismiss }[]
+local rowHeight, buttonBottomOffset -- a button spans from a row's top down to top - buttonBottomOffset
+local snoozeLeft, snoozeRight, dismissLeft, dismissRight
+
 local displayList
+local isDirty = false -- the display list no longer matches the rows
 local dragOffset -- { x, y } from the mouse to the panel's top left corner while it is dragged, nil otherwise
-local secondsSinceUpdate = 0
 
 --------------------------------------------------------------------------------
 -- Panel
@@ -80,6 +108,111 @@ local function getRowText(reminder)
 	return reminder.text
 end
 
+local function isClickable(row)
+	return row.isActive and clock - row.changedAt >= SETTLE_SECONDS
+end
+
+local function isOnPanel(x, y)
+	return area ~= nil and mathIsInRect(x, y, area[1], area[2], area[3], area[4])
+end
+
+local function setActive(row, isActive)
+	if row.isActive ~= isActive then
+		row.isActive = isActive
+		row.changedAt = clock
+		isDirty = true
+	end
+end
+
+-- Brings the rows in line with the Advisor's active reminders, under the rules at the top of this file.
+local function updateRows()
+	local advisor = WG.advisor
+	local reminders = advisor and advisor.getActiveReminders(spGetMyTeamID()) or {}
+	local reminderByKey = {}
+	for _, reminder in ipairs(reminders) do
+		reminderByKey[reminder.key] = reminder
+	end
+	local mouseX, mouseY = spGetMouseState()
+	local mayRemove = not dragOffset and not isOnPanel(mouseX, mouseY)
+
+	local keptRows = {}
+	local isListed = {}
+	for _, row in ipairs(rows) do
+		local reminder = reminderByKey[row.key]
+		setActive(row, reminder ~= nil)
+		if reminder and row.text ~= getRowText(reminder) then
+			row.text = getRowText(reminder)
+			isDirty = true
+		end
+		if mayRemove and not row.isActive and clock - row.changedAt >= SETTLE_SECONDS then
+			isDirty = true
+		else
+			keptRows[#keptRows + 1] = row
+			isListed[row.key] = true
+		end
+	end
+	for _, reminder in ipairs(reminders) do
+		if not isListed[reminder.key] then
+			keptRows[#keptRows + 1] = {
+				key = reminder.key,
+				text = getRowText(reminder),
+				isActive = true,
+				changedAt = clock,
+			}
+			isDirty = true
+		end
+	end
+	rows = keptRows
+
+	for _, row in ipairs(rows) do
+		if isClickable(row) ~= row.isDrawnClickable then
+			isDirty = true
+		end
+	end
+end
+
+-- Places the panel and its rows. A row that moves counts as changed, unless the player drags the panel. A row whose
+-- text gets longer or shorter doesn't move.
+local function layOut(isDragged)
+	local fontSize = FONT_SIZE * widgetScale
+	local padding = mathFloor(PADDING * widgetScale)
+	local buttonGap = mathFloor(BUTTON_GAP * widgetScale)
+	local snoozeWidth = mathFloor(font:GetTextWidth(SNOOZE_LABEL) * fontSize) + 2 * padding
+	local dismissWidth = mathFloor(font:GetTextWidth(DISMISS_LABEL) * fontSize) + 2 * padding
+	rowHeight = mathFloor(ROW_HEIGHT * widgetScale)
+	buttonBottomOffset = rowHeight - buttonGap
+
+	local textWidth = font:GetTextWidth(TITLE) * fontSize
+	for _, row in ipairs(rows) do
+		textWidth = mathMax(textWidth, font:GetTextWidth(row.text) * fontSize)
+	end
+	local width = mathFloor(textWidth) + snoozeWidth + dismissWidth + buttonGap + 3 * padding
+	local height = (#rows + 1) * rowHeight + 2 * padding
+
+	-- Only the title row, by which the panel is dragged, is kept on screen, as wide as the buttons below it: then the
+	-- panel's place never depends on its rows. Long texts and rows past the screen edge are the player's to move.
+	local titleWidth = snoozeWidth + buttonGap + dismissWidth + 2 * padding
+	local titleHeight = padding + rowHeight
+	local left = mathMax(0, mathMin(mathFloor(positionX * vsx), vsx - titleWidth))
+	local top = mathMin(vsy, mathMax(mathFloor(positionY * vsy), titleHeight))
+	-- The buttons come first, so a longer text only widens the panel; they move only when the panel's left edge does.
+	local hasButtonsMoved = not isDragged and area ~= nil and left + padding ~= snoozeLeft
+	area = { left, top - height, left + width, top }
+	snoozeLeft = left + padding
+	snoozeRight = snoozeLeft + snoozeWidth
+	dismissLeft = snoozeRight + buttonGap
+	dismissRight = dismissLeft + dismissWidth
+
+	for index, row in ipairs(rows) do
+		local rowTop = top - padding - index * rowHeight
+		if not isDragged and row.top and (row.top ~= rowTop or hasButtonsMoved) then
+			row.changedAt = clock
+		end
+		row.top = rowTop
+	end
+	isDirty = true
+end
+
 local function hide()
 	if displayList then
 		glDeleteList(displayList)
@@ -89,75 +222,53 @@ local function hide()
 		WG.guishader.RemoveRect("advisor")
 	end
 	area = nil
-	buttons = {}
 end
 
--- Lays the panel out for the current reminders and records it in a display list; called whenever they may have changed.
-local function update()
-	local advisor = WG.advisor
-	local reminders = advisor and advisor.getActiveReminders(spGetMyTeamID()) or {}
-	if #reminders == 0 then
-		hide()
-		return
-	end
-
-	local fontSize = FONT_SIZE * widgetScale
-	local rowHeight = mathFloor(ROW_HEIGHT * widgetScale)
-	local padding = mathFloor(PADDING * widgetScale)
-	local buttonGap = mathFloor(BUTTON_GAP * widgetScale)
-	local snoozeWidth = mathFloor(font:GetTextWidth(SNOOZE_LABEL) * fontSize) + 2 * padding
-	local dismissWidth = mathFloor(font:GetTextWidth(DISMISS_LABEL) * fontSize) + 2 * padding
-
-	local textWidth = font:GetTextWidth(TITLE) * fontSize
-	for _, reminder in ipairs(reminders) do
-		textWidth = mathMax(textWidth, font:GetTextWidth(getRowText(reminder)) * fontSize)
-	end
-	local width = mathFloor(textWidth) + snoozeWidth + dismissWidth + buttonGap + 3 * padding
-	local height = (#reminders + 1) * rowHeight + 2 * padding
-
-	-- Kept on screen, also when the panel grows or the screen shrinks.
-	local left = mathMax(0, mathMin(mathFloor(positionX * vsx), vsx - width))
-	local top = mathMin(vsy, mathMax(mathFloor(positionY * vsy), height))
-	area = { left, top - height, left + width, top }
-
-	buttons = {}
-	local dismissLeft = area[3] - padding - dismissWidth
-	local snoozeLeft = dismissLeft - buttonGap - snoozeWidth
-	for index, reminder in ipairs(reminders) do
-		local rowTop = top - padding - index * rowHeight
-		local buttonBottom = rowTop - rowHeight + buttonGap
-		buttons[#buttons + 1] = { snoozeLeft, buttonBottom, snoozeLeft + snoozeWidth, rowTop, reminder.key, false }
-		buttons[#buttons + 1] = { dismissLeft, buttonBottom, dismissLeft + dismissWidth, rowTop, reminder.key, true }
-	end
-
+-- Records the panel in a display list.
+local function draw()
 	if displayList then
 		glDeleteList(displayList)
 	end
+	local fontSize = FONT_SIZE * widgetScale
+	local padding = mathFloor(PADDING * widgetScale)
 	displayList = glCreateList(function()
 		UiElement(area[1], area[2], area[3], area[4], 1, 1, 1, 1)
-		for _, button in ipairs(buttons) do
-			UiButton(button[1], button[2], button[3], button[4], 1, 1, 1, 1)
+		for _, row in ipairs(rows) do
+			local opacity = isClickable(row) and 1 or DIMMED_BUTTON_OPACITY
+			local bottom = row.top - buttonBottomOffset
+			UiButton(snoozeLeft, bottom, snoozeRight, row.top, 1, 1, 1, 1, nil, nil, nil, nil, opacity)
+			UiButton(dismissLeft, bottom, dismissRight, row.top, 1, 1, 1, 1, nil, nil, nil, nil, opacity)
 		end
 		font:Begin()
-		font:Print(TITLE_COLOR .. TITLE, left + padding, top - padding - rowHeight * 0.5, fontSize, "vo")
-		for index, reminder in ipairs(reminders) do
-			local rowMiddle = top - padding - (index + 0.5) * rowHeight + buttonGap * 0.5
-			font:Print(getRowText(reminder), left + padding, rowMiddle, fontSize, "vo")
-		end
-		for _, button in ipairs(buttons) do
-			local label = button[6] and DISMISS_LABEL or SNOOZE_LABEL
-			font:Print(label, (button[1] + button[3]) * 0.5, (button[2] + button[4]) * 0.5, fontSize, "cvo")
+		-- The font object is shared with other widgets, and Begin keeps whatever colors the last of them set.
+		font:SetTextColor(1, 1, 1, 1)
+		font:SetOutlineColor(0, 0, 0, 1)
+		font:Print(TITLE_COLOR .. TITLE, area[1] + padding, area[4] - padding - rowHeight * 0.5, fontSize, "vo")
+		for _, row in ipairs(rows) do
+			local color = isClickable(row) and TEXT_COLOR or DIMMED_TEXT_COLOR
+			local middle = row.top - buttonBottomOffset * 0.5
+			font:Print(color .. row.text, dismissRight + padding, middle, fontSize, "vo")
+			font:Print(color .. SNOOZE_LABEL, (snoozeLeft + snoozeRight) * 0.5, middle, fontSize, "cvo")
+			font:Print(color .. DISMISS_LABEL, (dismissLeft + dismissRight) * 0.5, middle, fontSize, "cvo")
 		end
 		font:End()
 	end)
-
+	for _, row in ipairs(rows) do
+		row.isDrawnClickable = isClickable(row)
+	end
 	if WG.guishader then
 		WG.guishader.InsertRect(area[1], area[2], area[3], area[4], "advisor")
 	end
+	isDirty = false
 end
 
-local function isOnPanel(x, y)
-	return area ~= nil and mathIsInRect(x, y, area[1], area[2], area[3], area[4])
+local function refresh(isDragged)
+	if #rows == 0 then
+		hide()
+		return
+	end
+	layOut(isDragged)
+	draw()
 end
 
 --------------------------------------------------------------------------------
@@ -170,7 +281,7 @@ function widget:ViewResize()
 	font = WG.fonts.getFont()
 	UiElement = WG.FlowUI.Draw.Element
 	UiButton = WG.FlowUI.Draw.Button
-	update()
+	refresh(false)
 end
 
 function widget:Initialize()
@@ -182,10 +293,15 @@ function widget:Shutdown()
 end
 
 function widget:Update(dt)
-	secondsSinceUpdate = secondsSinceUpdate + dt
-	if secondsSinceUpdate >= UPDATE_SECONDS then
-		secondsSinceUpdate = 0
-		update()
+	clock = clock + dt
+	secondsSincePoll = secondsSincePoll + dt
+	if secondsSincePoll < POLL_SECONDS then
+		return
+	end
+	secondsSincePoll = 0
+	updateRows()
+	if isDirty then
+		refresh(false)
 	end
 end
 
@@ -200,7 +316,7 @@ function widget:DrawScreen()
 	end
 end
 
--- Claims every click on the panel, so that it never reaches the units below.
+-- Claims every click on the panel, so that it never reaches the units below. A click on a dimmed button does nothing.
 function widget:MousePress(x, y, button)
 	if not isOnPanel(x, y) then
 		return false
@@ -208,15 +324,21 @@ function widget:MousePress(x, y, button)
 	if button ~= 1 then
 		return true
 	end
-	local advisor = WG.advisor
-	for _, panelButton in ipairs(buttons) do
-		if advisor and mathIsInRect(x, y, panelButton[1], panelButton[2], panelButton[3], panelButton[4]) then
-			if panelButton[6] then
-				advisor.dismiss(spGetMyTeamID(), panelButton[5])
-			else
-				advisor.snooze(spGetMyTeamID(), panelButton[5], SNOOZE_MINUTES * 60)
+	for _, row in ipairs(rows) do
+		local bottom = row.top - buttonBottomOffset
+		local isOnSnooze = mathIsInRect(x, y, snoozeLeft, bottom, snoozeRight, row.top)
+		local isOnDismiss = mathIsInRect(x, y, dismissLeft, bottom, dismissRight, row.top)
+		if isOnSnooze or isOnDismiss then
+			local advisor = WG.advisor
+			if advisor and isClickable(row) then
+				if isOnDismiss then
+					advisor.dismiss(spGetMyTeamID(), row.key)
+				else
+					advisor.snooze(spGetMyTeamID(), row.key, SNOOZE_MINUTES * 60)
+				end
+				setActive(row, false)
+				refresh(false)
 			end
-			update()
 			return true
 		end
 	end
@@ -228,7 +350,7 @@ function widget:MouseMove(x, y, dx, dy, button)
 	if dragOffset then
 		positionX = mathMin(1, mathMax(0, (x + dragOffset[1]) / vsx))
 		positionY = mathMin(1, mathMax(0, (y + dragOffset[2]) / vsy))
-		update()
+		refresh(true)
 	end
 end
 

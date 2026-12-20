@@ -63,8 +63,20 @@ The panel lists every active reminder, with two buttons per row:
   its condition still holds.
 - **Dismiss** hides and silences it for the rest of the game, e.g. the idle commander while you keep it parked.
 
-Neither is saved: every game starts with all reminders. The panel is hidden while no reminder is active. Drag it by
+Neither is saved: every game starts with all reminders. The panel is hidden while no reminder is listed. Drag it by
 anything but its buttons to move it; its position is saved.
+
+Rows never jump under your mouse:
+
+- A new reminder is added at the end of the list.
+- A reminder that is no longer active (resolved, snoozed or dismissed) stays in its place, dimmed, for at least a
+  second, and is removed only while your mouse is off the panel.
+- A row's buttons work only once it has been in the same place for a second; until then the row is dimmed. Rows move
+  when one above them is removed. The buttons come before the text, so a longer or shorter text doesn't move them, and
+  neither do more rows or dragging.
+
+Only the panel's title row is kept on screen, so that you can always drag it back. Near the right or bottom edge of the
+screen, long texts or rows that don't fit run off it: move the panel to see them.
 
 ## Widgets
 
