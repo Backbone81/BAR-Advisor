@@ -24,8 +24,8 @@ end
 --                                            dismissed and snoozed ones, empty for an unwatched team
 --   WG.advisor.dismiss(teamID, key)       -- hides the reminder for the rest of the game
 --   WG.advisor.snooze(teamID, key, seconds) -- hides the reminder for this much game time
--- idleCount is the number of idle builders for an idle reminder, nil for the others. activeSince is the game frame
--- since which the reminder has been active without a break.
+-- idleCount is the number of idle builders for an idle reminder, nil for the others; text ends with it in brackets
+-- when it is above 1. activeSince is the game frame since which the reminder has been active without a break.
 
 --------------------------------------------------------------------------------
 -- Configuration
@@ -261,11 +261,10 @@ local function classifyUnitDefs()
 		end
 		for _, weapon in ipairs(unitDef.weapons) do
 			local weaponDef = WeaponDefs[weapon.weaponDef]
-			if weaponDef and weaponDef.interceptor and weaponDef.interceptor ~= 0 then
+			if weaponDef.interceptor ~= 0 then
 				isAntiNukeDef[unitDefID] = true
 			end
-			local isLongRange = weaponDef and weaponDef.range >= LONG_RANGE_MIN_RANGE and not weaponDef.stockpile
-			if isLongRange and not unitDef.canMove then
+			if not unitDef.canMove and weaponDef.range >= LONG_RANGE_MIN_RANGE and not weaponDef.stockpile then
 				isLongRangeDef[unitDefID] = true
 			end
 		end
@@ -322,7 +321,6 @@ local function hasReadyAntiNuke(team)
 	return false
 end
 
--- Returns the set of active reminder keys, and the number of idle builders per idle reminder key.
 -- Returns the set of active reminder keys, and the number of idle builders per idle reminder key.
 local function evaluateConditions(team, frame)
 	local idleCountByKey = {}
@@ -420,10 +418,11 @@ local function getActiveReminders(teamID)
 		local key = reminder.key
 		local activeSince = team.activeSince[key]
 		if activeSince and not isHidden(team, key, frame) then
+			local idleCount = team.idleCountByKey[key]
 			reminders[#reminders + 1] = {
 				key = key,
-				text = reminder.text,
-				idleCount = team.idleCountByKey[key],
+				text = (idleCount or 0) > 1 and reminder.text .. " (" .. idleCount .. ")" or reminder.text,
+				idleCount = idleCount,
 				activeSince = activeSince,
 			}
 		end

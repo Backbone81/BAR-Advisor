@@ -101,13 +101,6 @@ local dragOffset -- { x, y } from the mouse to the panel's top left corner while
 -- Panel
 --------------------------------------------------------------------------------
 
-local function getRowText(reminder)
-	if reminder.idleCount and reminder.idleCount > 1 then
-		return reminder.text .. " (" .. reminder.idleCount .. ")"
-	end
-	return reminder.text
-end
-
 local function isClickable(row)
 	return row.isActive and clock - row.changedAt >= SETTLE_SECONDS
 end
@@ -140,8 +133,8 @@ local function updateRows()
 	for _, row in ipairs(rows) do
 		local reminder = reminderByKey[row.key]
 		setActive(row, reminder ~= nil)
-		if reminder and row.text ~= getRowText(reminder) then
-			row.text = getRowText(reminder)
+		if reminder and row.text ~= reminder.text then
+			row.text = reminder.text
 			isDirty = true
 		end
 		if mayRemove and not row.isActive and clock - row.changedAt >= SETTLE_SECONDS then
@@ -155,7 +148,7 @@ local function updateRows()
 		if not isListed[reminder.key] then
 			keptRows[#keptRows + 1] = {
 				key = reminder.key,
-				text = getRowText(reminder),
+				text = reminder.text,
 				isActive = true,
 				changedAt = clock,
 			}
@@ -210,7 +203,6 @@ local function layOut(isDragged)
 		end
 		row.top = rowTop
 	end
-	isDirty = true
 end
 
 local function hide()

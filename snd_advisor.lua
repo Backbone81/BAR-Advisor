@@ -52,8 +52,6 @@ local FALLBACK_SOUNDS = {
 	"sounds/ui/warning1.wav",
 }
 
-local DEFAULT_SOUND_FOLDER = "LuaUI/Widgets/bar-advisor/"
-
 --------------------------------------------------------------------------------
 -- Engine API and state
 --------------------------------------------------------------------------------
@@ -68,7 +66,7 @@ local spPlaySoundFile = Spring.PlaySoundFile
 local GAME_SPEED = Game.gameSpeed
 local ANNOUNCEMENT_FRAMES = ANNOUNCEMENT_SECONDS * GAME_SPEED
 
-local isReplayTest = false
+local isReplay = false
 local soundFolder
 local fallbackSound
 local soundFileByKey = {} -- key -> sound file, or false for none; looked up on first use
@@ -80,8 +78,7 @@ local lastPlayedFrameByTeam = {} -- teamID -> key -> frame
 
 local function findSoundFolder()
 	-- The widget handler records the script's path before Initialize, so the folder may have any name.
-	local widgetFolder = widget.whInfo and widget.whInfo.filename and widget.whInfo.filename:match("^(.*[/\\])")
-	soundFolder = (widgetFolder or DEFAULT_SOUND_FOLDER) .. "sounds/"
+	soundFolder = widget.whInfo.filename:match("^(.*[/\\])") .. "sounds/"
 	for _, file in ipairs(FALLBACK_SOUNDS) do
 		if VFS.FileExists(file) then
 			fallbackSound = file
@@ -135,7 +132,7 @@ local function pickMostOverdue(reminders, lastPlayedFrames, frame)
 end
 
 local function announce(teamID, reminder, frame)
-	if isReplayTest then
+	if isReplay then
 		local name, isAI = getTeamName(teamID)
 		-- The name goes last: it may contain spaces.
 		spEcho(
@@ -155,11 +152,7 @@ local function announce(teamID, reminder, frame)
 	if soundFile then
 		spPlaySoundFile(soundFile, VOLUME, "ui")
 	end
-	local text = reminder.text
-	if reminder.idleCount and reminder.idleCount > 1 then
-		text = text .. " (" .. reminder.idleCount .. ")"
-	end
-	spEcho("Reminder: " .. text)
+	spEcho("Reminder: " .. reminder.text)
 end
 
 --------------------------------------------------------------------------------
@@ -167,7 +160,7 @@ end
 --------------------------------------------------------------------------------
 
 function widget:Initialize()
-	isReplayTest = spIsReplay()
+	isReplay = spIsReplay()
 	findSoundFolder()
 end
 
