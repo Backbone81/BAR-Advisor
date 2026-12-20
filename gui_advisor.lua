@@ -13,8 +13,8 @@ function widget:GetInfo()
 end
 
 -- Lists the reminders that "Advisor API" (api_advisor.lua) reports as active for the player's team (in a replay: the
--- team being watched). Each row has two buttons: Snooze hides the reminder for SNOOZE_MINUTES of game time, Dismiss
--- for the rest of the game; both silence its voice line too. The panel is hidden while no reminder is listed. Drag it
+-- team being watched). Each row has two icon buttons (images/, named by a tooltip): Snooze hides the reminder for
+-- SNOOZE_MINUTES of game time, Dismiss for the rest of the game; both silence its voice line too. The panel is hidden while no reminder is listed. Drag it
 -- anywhere else to move it; only its position is saved.
 --
 -- So that a click never hits a row that moved under the mouse, rows only change place in a way the player can see:
@@ -57,8 +57,12 @@ local spGetViewGeometry = Spring.GetViewGeometry
 local spSetMouseCursor = Spring.SetMouseCursor
 
 local glCallList = gl.CallList
+local glColor = gl.Color
 local glCreateList = gl.CreateList
 local glDeleteList = gl.DeleteList
+local glDeleteTexture = gl.DeleteTexture
+local glTexRect = gl.TexRect
+local glTexture = gl.Texture
 
 local mathFloor = math.floor
 local mathIsInRect = math.isInRect
@@ -68,6 +72,10 @@ local mathMin = math.min
 local vsx, vsy = spGetViewGeometry()
 local widgetScale = 1
 local font
+-- The button icons, in the images folder next to this file.
+local imageFolder = widget.whInfo.filename:match("^(.*[/\\])") .. "images/"
+local SNOOZE_IMAGE = imageFolder .. "snooze.png"
+local DISMISS_IMAGE = imageFolder .. "dismiss.png"
 local UiElement, UiButton
 
 -- Top left corner of the panel, as a fraction of the screen size, so that it keeps its place when the screen size
@@ -170,10 +178,10 @@ local function layOut(isDragged)
 	local fontSize = FONT_SIZE * widgetScale
 	local padding = mathFloor(PADDING * widgetScale)
 	local buttonGap = mathFloor(BUTTON_GAP * widgetScale)
-	local snoozeWidth = mathFloor(font:GetTextWidth(SNOOZE_LABEL) * fontSize) + 2 * padding
-	local dismissWidth = mathFloor(font:GetTextWidth(DISMISS_LABEL) * fontSize) + 2 * padding
 	rowHeight = mathFloor(ROW_HEIGHT * widgetScale)
 	buttonBottomOffset = rowHeight - buttonGap
+	local snoozeWidth = buttonBottomOffset -- square icon buttons
+	local dismissWidth = buttonBottomOffset
 
 	local textWidth = font:GetTextWidth(TITLE) * fontSize
 	for _, row in ipairs(rows) do
@@ -231,6 +239,16 @@ local function draw()
 			UiButton(snoozeLeft, bottom, snoozeRight, row.top, 1, 1, 1, 1, nil, nil, nil, nil, opacity)
 			UiButton(dismissLeft, bottom, dismissRight, row.top, 1, 1, 1, 1, nil, nil, nil, nil, opacity)
 		end
+		for _, row in ipairs(rows) do
+			glColor(1, 1, 1, isClickable(row) and 1 or DIMMED_BUTTON_OPACITY)
+			local bottom = row.top - buttonBottomOffset
+			glTexture(SNOOZE_IMAGE)
+			glTexRect(snoozeLeft, bottom, snoozeRight, row.top)
+			glTexture(DISMISS_IMAGE)
+			glTexRect(dismissLeft, bottom, dismissRight, row.top)
+		end
+		glTexture(false)
+		glColor(1, 1, 1, 1)
 		font:Begin()
 		-- The font object is shared with other widgets, and Begin keeps whatever colors the last of them set.
 		font:SetTextColor(1, 1, 1, 1)
@@ -240,8 +258,6 @@ local function draw()
 			local color = isClickable(row) and TEXT_COLOR or DIMMED_TEXT_COLOR
 			local middle = row.top - buttonBottomOffset * 0.5
 			font:Print(color .. row.text, dismissRight + padding, middle, fontSize, "vo")
-			font:Print(color .. SNOOZE_LABEL, (snoozeLeft + snoozeRight) * 0.5, middle, fontSize, "cvo")
-			font:Print(color .. DISMISS_LABEL, (dismissLeft + dismissRight) * 0.5, middle, fontSize, "cvo")
 		end
 		font:End()
 	end)
@@ -282,6 +298,9 @@ end
 
 function widget:Shutdown()
 	hide()
+	-- So that edited icons show after a reload of the widget.
+	glDeleteTexture(SNOOZE_IMAGE)
+	glDeleteTexture(DISMISS_IMAGE)
 end
 
 function widget:Update(dt)
@@ -305,6 +324,15 @@ function widget:DrawScreen()
 	local x, y = spGetMouseState()
 	if isOnPanel(x, y) then
 		spSetMouseCursor("cursornormal")
+		-- ShowTooltip shows the text for this frame only.
+		for _, row in ipairs(rows) do
+			local bottom = row.top - buttonBottomOffset
+			if WG.tooltip and mathIsInRect(x, y, snoozeLeft, bottom, snoozeRight, row.top) then
+				WG.tooltip.ShowTooltip("advisor", SNOOZE_LABEL)
+			elseif WG.tooltip and mathIsInRect(x, y, dismissLeft, bottom, dismissRight, row.top) then
+				WG.tooltip.ShowTooltip("advisor", DISMISS_LABEL)
+			end
+		end
 	end
 end
 

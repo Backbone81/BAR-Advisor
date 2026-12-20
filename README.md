@@ -57,11 +57,11 @@ own interval) plays and the others wait for later slots, so no reminder can crow
 
 ## Panel
 
-The panel lists every active reminder, with two buttons per row:
+The panel lists every active reminder, with two icon buttons per row; hover one for its name:
 
-- **Snooze 5 min** hides the reminder and silences its voice line for 5 minutes of game time. Then it comes back if
+- **Snooze 5 min** (yellow clock with a 5) hides the reminder and silences its voice line for 5 minutes of game time. Then it comes back if
   its condition still holds.
-- **Dismiss** hides and silences it for the rest of the game, e.g. the idle commander while you keep it parked.
+- **Dismiss** (red cross) hides and silences it for the rest of the game, e.g. the idle commander while you keep it parked.
 
 Neither is saved: every game starts with all reminders. The panel is hidden while no reminder is listed. Drag it by
 anything but its buttons to move it; its position is saved.
@@ -104,7 +104,8 @@ Advisor Voice and Advisor Panel can be turned off on their own. Without Advisor 
 To update, run `git pull` in `LuaUI/Widgets/bar-advisor/`.
 
 BAR loads every `.lua` file in a folder directly under `LuaUI/Widgets/` as a widget, and nothing deeper. So the
-repository root holds only the widgets; the voice lines and the script that makes them are in `sounds/`.
+repository root holds only the widgets; the voice lines and the script that makes them are in `sounds/`, the panel's
+button icons in `images/`.
 
 Advisor API removes itself while you spectate a live game, so the others do nothing then. When you watch a replay,
 Advisor Voice stays silent and only writes `[reminder]` lines to the log (see Testing), and the panel shows the
@@ -118,7 +119,9 @@ All settings are constants at the top of the widget files. Edit them there and r
   `LRPC_METAL_PER_SECOND`, `ENERGY_STORAGE_MINUTES`.
 - `snd_advisor.lua`: `VOLUME` (0.7 like BAR's own voice notifications; at most 1.0), and how often each reminder
   repeats and which wins a tie (`ANNOUNCEMENTS`).
-- `gui_advisor.lua`: `SNOOZE_MINUTES`.
+- `gui_advisor.lua`: `SNOOZE_MINUTES`. The snooze icon shows the minutes: change `images/snooze.png` with it.
+- `images/snooze.png`, `images/dismiss.png`: the button icons, any size (drawn square). Edit them in any image
+  editor and reload the widget.
 
 ## Voice lines
 
