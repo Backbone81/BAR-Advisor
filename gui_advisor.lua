@@ -72,10 +72,7 @@ local mathMin = math.min
 local vsx, vsy = spGetViewGeometry()
 local widgetScale = 1
 local font
--- The button icons, in the images folder next to this file.
-local imageFolder = widget.whInfo.filename:match("^(.*[/\\])") .. "images/"
-local SNOOZE_IMAGE = imageFolder .. "snooze.png"
-local DISMISS_IMAGE = imageFolder .. "dismiss.png"
+local snoozeImage, dismissImage -- paths of the button icons, set in Initialize
 local UiElement, UiButton
 
 -- Top left corner of the panel, as a fraction of the screen size, so that it keeps its place when the screen size
@@ -242,9 +239,9 @@ local function draw()
 		for _, row in ipairs(rows) do
 			glColor(1, 1, 1, isClickable(row) and 1 or DIMMED_BUTTON_OPACITY)
 			local bottom = row.top - buttonBottomOffset
-			glTexture(SNOOZE_IMAGE)
+			glTexture(snoozeImage)
 			glTexRect(snoozeLeft, bottom, snoozeRight, row.top)
-			glTexture(DISMISS_IMAGE)
+			glTexture(dismissImage)
 			glTexRect(dismissLeft, bottom, dismissRight, row.top)
 		end
 		glTexture(false)
@@ -293,14 +290,18 @@ function widget:ViewResize()
 end
 
 function widget:Initialize()
+	-- The widget handler records the script's path before Initialize, so the folder may have any name.
+	local imageFolder = widget.whInfo.filename:match("^(.*[/\\])") .. "images/"
+	snoozeImage = imageFolder .. "snooze.png"
+	dismissImage = imageFolder .. "dismiss.png"
 	widget:ViewResize()
 end
 
 function widget:Shutdown()
 	hide()
 	-- So that edited icons show after a reload of the widget.
-	glDeleteTexture(SNOOZE_IMAGE)
-	glDeleteTexture(DISMISS_IMAGE)
+	glDeleteTexture(snoozeImage)
+	glDeleteTexture(dismissImage)
 end
 
 function widget:Update(dt)
